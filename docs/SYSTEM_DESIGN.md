@@ -41,7 +41,7 @@ sequenceDiagram
 
     User->>FE: Select Profile (optional PIN)
     FE->>Auth: POST /api/profiles/:id/switch (Bearer accessToken)
-    Auth->>DB: Verify ownership & PIN hash
+    Auth->>DB: Verify ownership & plain-text PIN
     Auth-->>FE: { profileToken, profile }
 
     FE->>Auth: GET /api/movies/history?source=kkphim

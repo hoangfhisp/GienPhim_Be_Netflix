@@ -4,6 +4,8 @@ const axios = require("axios");
 const { generateId } = require("../utils/uuid.util");
 
 const VALID_SOURCES = ["ophim", "kkphim"];
+const PROVIDER_REQUEST_TIMEOUT_MS = 5000;
+const SNAPSHOT_REFRESH_TIMEOUT_MS = 2000;
 
 const normalizeSource = (source) =>
   VALID_SOURCES.includes(source) ? source : "kkphim";
@@ -12,13 +14,24 @@ function hasMissingSnapshot(movie) {
   return !movie.name || !movie.originName || !movie.thumbUrl;
 }
 
+function withTimeout(promise, ms) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Provider refresh timed out")), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
 async function refreshMissingSnapshots(movie) {
   if (!movie || !hasMissingSnapshot(movie)) {
     return movie;
   }
 
   try {
-    const item = await fetchMovieFromProvider(movie.slug, movie.source);
+    const item = await withTimeout(
+      fetchMovieFromProvider(movie.slug, movie.source, SNAPSHOT_REFRESH_TIMEOUT_MS),
+      SNAPSHOT_REFRESH_TIMEOUT_MS
+    );
     const nextName = movie.name || item.name || null;
     const nextOriginName = movie.originName || item.originName || null;
     const nextThumbUrl = movie.thumbUrl || item.thumbUrl || null;
@@ -38,16 +51,16 @@ async function refreshMissingSnapshots(movie) {
       });
     }
   } catch (_) {
-    // Best-effort refresh: keep existing row if upstream provider is unavailable
+    // Best-effort refresh: keep existing row if upstream provider is unavailable or slow
   }
 
   return movie;
 }
 
-async function fetchMovieFromProvider(slug, source) {
+async function fetchMovieFromProvider(slug, source, timeout = PROVIDER_REQUEST_TIMEOUT_MS) {
   if (source === "kkphim") {
     try {
-      const response = await axios.get(`https://phimapi.com/v1/api/phim/${slug}`);
+      const response = await axios.get(`https://phimapi.com/v1/api/phim/${slug}`, { timeout });
       const item = response.data?.data?.item;
       if (item?.slug) {
         return {
@@ -60,7 +73,7 @@ async function fetchMovieFromProvider(slug, source) {
     } catch (_) {
       // Fallback to classic KKPhim endpoint
     }
-    const classicRes = await axios.get(`https://phimapi.com/phim/${slug}`);
+    const classicRes = await axios.get(`https://phimapi.com/phim/${slug}`, { timeout });
     const classicMovie = classicRes.data?.movie;
     if (classicRes.data?.status && classicMovie?.slug) {
       return {
@@ -73,7 +86,7 @@ async function fetchMovieFromProvider(slug, source) {
     throw ApiError.notFound("Không tìm thấy phim trên hệ thống KKPhim.");
   }
 
-  const response = await axios.get(`https://ophim1.com/v1/api/phim/${slug}`);
+  const response = await axios.get(`https://ophim1.com/v1/api/phim/${slug}`, { timeout });
   const data = response.data;
   const item = data?.data?.item || data?.movie;
   if (data?.status === false || !item?.slug) {

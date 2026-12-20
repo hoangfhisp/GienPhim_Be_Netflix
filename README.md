@@ -28,7 +28,7 @@ Because external movie metadata providers can become unavailable or differ in sl
 ## 2. Core Capabilities
 
 * **Dual-Token Authentication & RBAC**: Access + Refresh token rotation with DB-backed revocation, email OTP account activation & password recovery, and role guards (`USER`, `MODERATOR`, `ADMIN`).
-* **Multi-Profile Sub-Accounts**: Netflix-style per-user profiles with Cloudinary avatar uploads, optional bcrypt-hashed PIN protection, `x-profile-token` scoping, and per-profile announcement mute preferences.
+* **Multi-Profile Sub-Accounts**: Netflix-style per-user profiles with Cloudinary avatar uploads, optional plain-text PIN protection, `x-profile-token` scoping, and per-profile announcement mute preferences.
 * **Multi-Source Movie Persistence (KKPhim & OPhim)**:
   * Composite `(slug, source)` uniqueness on `Movie` so KKPhim and OPhim catalogs never collide.
   * Server-side upstream verification against `https://phimapi.com` (`kkphim`) and `https://ophim1.com` (`ophim`).
@@ -87,7 +87,7 @@ flowchart LR
 npm install
 
 # 2. Configure environment variables (.env / .env.development)
-# Set DATABASE_URL, JWT_SECRET, JWT_REFRESH_SECRET, PROFILE_SECRET, CLIENT_URL, SMTP_*, CLOUDINARY_*
+# Set DATABASE_URL, JWT_SECRET, JWT_REFRESH_SECRET, CLIENT_URL, SMTP_*, CLOUDINARY_*
 
 # 3. Generate Prisma Client & apply database migrations
 npx prisma generate

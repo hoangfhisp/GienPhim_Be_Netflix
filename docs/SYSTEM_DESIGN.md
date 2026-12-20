@@ -87,5 +87,5 @@ sequenceDiagram
 | **Brute-Force Auth** | `authLimiter`: max `15` requests / `15 min` on `/api/auth/*` (excluding `/refresh-token` and `/logout`) |
 | **Write Throttling** | `actionLimiter`: max `50` non-GET requests / `15 min` on `/api/*` |
 | **Read Throttling** | `generalLimiter`: max `500` requests / `15 min` on `/api/*` |
-| **Password & PIN Hashing** | `bcrypt` with per-record salt |
+| **Password Hashing** | `bcrypt` with per-record salt (account passwords; profile PINs are stored as plain text) |
 | **Profile Ownership** | All `History` and `Favorite` deletes filter by both `id` and `profileId` |

@@ -14,11 +14,11 @@ The server loads `.env.development` (when `NODE_ENV=development`) or `.env.produ
 | `PORT` | Yes | HTTP listen port (e.g. `3000` dev, `8080` prod) |
 | `DATABASE_URL` | Yes | MySQL connection string: `mysql://USER:PASS@HOST:3306/DB_NAME` |
 | `CLIENT_URL` | Yes | Allowed CORS origin for the React frontend (e.g. `http://localhost:5173`) |
-| `JWT_SECRET` | Yes | Secret for signing `accessToken` |
+| `JWT_SECRET` | Yes | Secret for signing `accessToken` and `x-profile-token` |
 | `JWT_REFRESH_SECRET` | Yes | Secret for signing `refreshToken` |
-| `PROFILE_SECRET` | Yes | Secret for signing `x-profile-token` |
 | `SMTP_HOST` / `SMTP_PORT` | Yes | SMTP server for OTP emails |
 | `SMTP_USER` / `SMTP_PASS` | Yes | SMTP credentials |
+| `SMTP_FROM` | Yes | Sender address used by `sendHtmlEmail` for OTP and support emails |
 | `CLOUDINARY_CLOUD_NAME` | Yes | Cloudinary cloud name for profile avatars |
 | `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | Yes | Cloudinary API credentials |
 
@@ -33,7 +33,10 @@ npm install
 # 2. Generate Prisma Client
 npx prisma generate
 
-# 3. Apply database migrations
+# 3. Apply database migrations (Prisma CLI reads `.env` / shell env, not `.env.development`)
+# Load `.env.development` into your shell first (or set DATABASE_URL in `.env`):
+#   bash: set -a && source .env.development && set +a && npx prisma migrate deploy
+#   PowerShell: Get-Content .env.development | Where-Object { $_ -match '=' -and $_ -notmatch '^#' } | ForEach-Object { $k,$v = $_ -split '=',2; [Environment]::SetEnvironmentVariable($k.Trim(), $v.Trim()) }; npx prisma migrate deploy
 npx prisma migrate deploy
 
 # 4. Run development server with nodemon
@@ -49,6 +52,8 @@ npm run dev
 npm ci --omit=dev
 
 # 2. Generate Prisma Client & run pending migrations
+# Ensure `DATABASE_URL` is exported from `.env.production` (Prisma CLI does not read `.env.production` automatically):
+#   set -a && source .env.production && set +a
 npx prisma generate
 npx prisma migrate deploy
 
@@ -74,3 +79,8 @@ npm run prod
 * **Fix**:
   1. Switch the MySQL user plugin to `mysql_native_password` (if supported), **or**
   2. Apply the SQL scripts under `prisma/migrations/*/migration.sql` directly via MySQL client / Node Prisma `$executeRawUnsafe`, then run `npx prisma generate`.
+  3. Once Prisma CLI connectivity is restored, mark each manually applied migration as resolved in `_prisma_migrations` so a future `npx prisma migrate deploy` does not re-run them:
+     ```bash
+     npx prisma migrate resolve --applied 20261220213000_add_movie_source
+     npx prisma migrate resolve --applied 20261220224000_add_movie_snapshot_fields
+     ```

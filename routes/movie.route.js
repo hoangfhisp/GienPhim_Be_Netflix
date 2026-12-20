@@ -111,7 +111,12 @@ router.delete("/history", CheckLogin, CheckProfile, DeleteHistoryRequestValidato
   try {
     const profileId = req.profile.id;
     const { historyId, historyIds, deleteAll } = req.body;
-    const source = parseSource(req.body.source);
+    const rawSource = req.body.source;
+    const source = rawSource === undefined ? undefined : parseSource(rawSource);
+
+    if (rawSource !== undefined && !source) {
+      return res.status(400).send(resultNoData.fail("Nguồn phim không hợp lệ (chỉ chấp nhận 'ophim' hoặc 'kkphim')."));
+    }
 
     if (deleteAll === true) {
       await movieController.deleteAllHistory(profileId, source);

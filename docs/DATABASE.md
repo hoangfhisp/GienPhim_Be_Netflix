@@ -44,7 +44,7 @@ erDiagram
         string userId FK
         string name
         string avatar
-        string pin "nullable bcrypt hash"
+        string pin "nullable plain-text PIN"
         boolean isDeleted
         int notifMuteDays "default 1"
         boolean notifMutedForever "default false"

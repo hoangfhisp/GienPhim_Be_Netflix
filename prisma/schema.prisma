@@ -79,9 +79,9 @@ model Movie {
   id                String   @id @default(uuid())
   slug              String
   source            String   @default("ophim")
-  name              String?
-  originName        String?
-  thumbUrl          String?
+  name              String?  @db.VarChar(255)
+  originName        String?  @db.VarChar(255)
+  thumbUrl          String?  @db.VarChar(500)
 
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt

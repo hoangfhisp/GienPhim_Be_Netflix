@@ -52,10 +52,10 @@
   ```json
   {
     "success": false,
-    "message": "Dữ liệu không hợp lệ",
-    "errors": [
-      { "field": "slug", "message": "Slug phim không được để trống" }
-    ]
+    "message": "Validation failed",
+    "errors": {
+      "slug": "Slug phim không được để trống"
+    }
   }
   ```
 
@@ -206,8 +206,8 @@ Movies are uniquely identified by `(slug, source)` where `source` is `"kkphim"` 
 | `PUT` | `/api/announcements/:id` | `ADMIN` / `MODERATOR` | Update announcement fields |
 | `PATCH` | `/api/announcements/:id/publish` | `ADMIN` / `MODERATOR` | Publish announcement (`isActive = true`) |
 | `PATCH` | `/api/announcements/:id/unpublish` | `ADMIN` / `MODERATOR` | Unpublish announcement (`isActive = false`) |
-| `DELETE` | `/api/announcements/:id` | `ADMIN` / `MODERATOR` | Soft-delete announcement (`isDeleted = true`) |
-| `PATCH` | `/api/announcements/:id/restore` | `ADMIN` / `MODERATOR` | Restore soft-deleted announcement |
+| `DELETE` | `/api/announcements/:id` | `ADMIN` | Soft-delete announcement (`isDeleted = true`) |
+| `PATCH` | `/api/announcements/:id/restore` | `ADMIN` | Restore soft-deleted announcement |
 | `DELETE` | `/api/announcements/:id/force` | `ADMIN` | Permanently delete announcement |
 
 ---
@@ -219,7 +219,7 @@ Movies are uniquely identified by `(slug, source)` where `source` is `"kkphim"` 
 | `POST` | `/api/contact` | `CheckLogin` | Create a support ticket (`{ name, email, subject, message }`) |
 | `GET` | `/api/contact/my` | `CheckLogin` | List current user's tickets |
 | `GET` | `/api/contact` | `ADMIN` / `MODERATOR` | List all support tickets |
-| `GET` | `/api/contact/:ticketId` | Owner / `MODERATOR` / `ADMIN` | Get ticket details |
+| `GET` | `/api/contact/:ticketId` | `ADMIN` / `MODERATOR` | Get ticket details |
 | `PATCH` | `/api/contact/:ticketId/status` | `ADMIN` / `MODERATOR` | Update ticket status (`OPEN`, `IN_PROGRESS`, `REPLIED`, `CLOSED`) |
 | `POST` | `/api/contact/:ticketId/reply` | `ADMIN` / `MODERATOR` | Post moderator reply |
 | `PATCH` | `/api/contact/:ticketId/close` | `ADMIN` / `MODERATOR` | Close ticket |

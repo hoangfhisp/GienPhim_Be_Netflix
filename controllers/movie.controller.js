@@ -8,6 +8,42 @@ const VALID_SOURCES = ["ophim", "kkphim"];
 const normalizeSource = (source) =>
   VALID_SOURCES.includes(source) ? source : "kkphim";
 
+function hasMissingSnapshot(movie) {
+  return !movie.name || !movie.originName || !movie.thumbUrl;
+}
+
+async function refreshMissingSnapshots(movie) {
+  if (!movie || !hasMissingSnapshot(movie)) {
+    return movie;
+  }
+
+  try {
+    const item = await fetchMovieFromProvider(movie.slug, movie.source);
+    const nextName = movie.name || item.name || null;
+    const nextOriginName = movie.originName || item.originName || null;
+    const nextThumbUrl = movie.thumbUrl || item.thumbUrl || null;
+
+    if (
+      nextName !== movie.name ||
+      nextOriginName !== movie.originName ||
+      nextThumbUrl !== movie.thumbUrl
+    ) {
+      return await prisma.movie.update({
+        where: { id: movie.id },
+        data: {
+          name: nextName,
+          originName: nextOriginName,
+          thumbUrl: nextThumbUrl,
+        },
+      });
+    }
+  } catch (_) {
+    // Best-effort refresh: keep existing row if upstream provider is unavailable
+  }
+
+  return movie;
+}
+
 async function fetchMovieFromProvider(slug, source) {
   if (source === "kkphim") {
     try {
@@ -61,7 +97,7 @@ const MovieController = {
     });
 
     if (movie) {
-      return movie;
+      return await refreshMissingSnapshots(movie);
     }
 
     // Fetch from API to check existence
@@ -95,7 +131,7 @@ const MovieController = {
       return await this.checkAndSaveMovie(slug, src);
     }
 
-    return movie;
+    return await refreshMissingSnapshots(movie);
   },
 
   getFavorites: async function (profileId, page = 1, size = 20, source) {
@@ -155,6 +191,8 @@ const MovieController = {
     });
     if (!movie) {
       movie = await this.checkAndSaveMovie(slug, src);
+    } else {
+      movie = await refreshMissingSnapshots(movie);
     }
 
     // Check if already in favorites
@@ -234,6 +272,8 @@ const MovieController = {
     });
     if (!movie) {
       movie = await this.checkAndSaveMovie(slug, src);
+    } else {
+      movie = await refreshMissingSnapshots(movie);
     }
 
     const tPos = (timePos !== undefined && timePos !== null && !Number.isNaN(Number(timePos)))
@@ -346,7 +386,10 @@ const MovieController = {
 
   deleteAllHistory: async function (profileId, source) {
     const where = { profileId };
-    if (VALID_SOURCES.includes(source)) {
+    if (source !== undefined) {
+      if (!VALID_SOURCES.includes(source)) {
+        throw ApiError.badRequest("Nguồn phim không hợp lệ (chỉ chấp nhận 'ophim' hoặc 'kkphim').");
+      }
       where.movie = { source };
     }
     return await prisma.history.deleteMany({ where });

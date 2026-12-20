@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE `Movie`
+  ADD COLUMN `name` VARCHAR(255) NULL,
+  ADD COLUMN `originName` VARCHAR(255) NULL,
+  ADD COLUMN `thumbUrl` VARCHAR(500) NULL;

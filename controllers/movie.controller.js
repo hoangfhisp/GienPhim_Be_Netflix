@@ -3,56 +3,160 @@ const ApiError = require("../utils/errors/api-error");
 const axios = require("axios");
 const { generateId } = require("../utils/uuid.util");
 
+const VALID_SOURCES = ["ophim", "kkphim"];
+const PROVIDER_REQUEST_TIMEOUT_MS = 5000;
+const SNAPSHOT_REFRESH_TIMEOUT_MS = 2000;
+
+const normalizeSource = (source) =>
+  VALID_SOURCES.includes(source) ? source : "kkphim";
+
+function hasMissingSnapshot(movie) {
+  return !movie.name || !movie.originName || !movie.thumbUrl;
+}
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Provider refresh timed out")), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
+async function refreshMissingSnapshots(movie) {
+  if (!movie || !hasMissingSnapshot(movie)) {
+    return movie;
+  }
+
+  try {
+    const item = await withTimeout(
+      fetchMovieFromProvider(movie.slug, movie.source, SNAPSHOT_REFRESH_TIMEOUT_MS),
+      SNAPSHOT_REFRESH_TIMEOUT_MS
+    );
+    const nextName = movie.name || item.name || null;
+    const nextOriginName = movie.originName || item.originName || null;
+    const nextThumbUrl = movie.thumbUrl || item.thumbUrl || null;
+
+    if (
+      nextName !== movie.name ||
+      nextOriginName !== movie.originName ||
+      nextThumbUrl !== movie.thumbUrl
+    ) {
+      return await prisma.movie.update({
+        where: { id: movie.id },
+        data: {
+          name: nextName,
+          originName: nextOriginName,
+          thumbUrl: nextThumbUrl,
+        },
+      });
+    }
+  } catch (_) {
+    // Best-effort refresh: keep existing row if upstream provider is unavailable or slow
+  }
+
+  return movie;
+}
+
+async function fetchMovieFromProvider(slug, source, timeout = PROVIDER_REQUEST_TIMEOUT_MS) {
+  if (source === "kkphim") {
+    try {
+      const response = await axios.get(`https://phimapi.com/v1/api/phim/${slug}`, { timeout });
+      const item = response.data?.data?.item;
+      if (item?.slug) {
+        return {
+          slug: item.slug,
+          name: item.name || null,
+          originName: item.origin_name || null,
+          thumbUrl: item.thumb_url || item.poster_url || null,
+        };
+      }
+    } catch (_) {
+      // Fallback to classic KKPhim endpoint
+    }
+    const classicRes = await axios.get(`https://phimapi.com/phim/${slug}`, { timeout });
+    const classicMovie = classicRes.data?.movie;
+    if (classicRes.data?.status && classicMovie?.slug) {
+      return {
+        slug: classicMovie.slug,
+        name: classicMovie.name || null,
+        originName: classicMovie.origin_name || null,
+        thumbUrl: classicMovie.thumb_url || classicMovie.poster_url || null,
+      };
+    }
+    throw ApiError.notFound("Không tìm thấy phim trên hệ thống KKPhim.");
+  }
+
+  const response = await axios.get(`https://ophim1.com/v1/api/phim/${slug}`, { timeout });
+  const data = response.data;
+  const item = data?.data?.item || data?.movie;
+  if (data?.status === false || !item?.slug) {
+    throw ApiError.notFound("Không tìm thấy phim trên hệ thống OPhim.");
+  }
+  return {
+    slug: item.slug,
+    name: item.name || null,
+    originName: item.origin_name || null,
+    thumbUrl: item.thumb_url || item.poster_url || null,
+  };
+}
+
 const MovieController = {
-  checkAndSaveMovie: async function (slug) {
-    // Check if it already exists in DB
-    let movie = await prisma.movie.findUnique({ where: { slug } });
-    
+  checkAndSaveMovie: async function (slug, source = "kkphim") {
+    const src = normalizeSource(source);
+
+    // Check if it already exists in DB for this source
+    let movie = await prisma.movie.findUnique({
+      where: { slug_source: { slug, source: src } }
+    });
+
     if (movie) {
-      return movie; // Already saved
+      return await refreshMissingSnapshots(movie);
     }
 
     // Fetch from API to check existence
     try {
-      const response = await axios.get(`https://ophim1.com/v1/api/phim/${slug}`);
-      const data = response.data;
+      const item = await fetchMovieFromProvider(slug, src);
 
-      if (data.status === false || !data.data || !data.data.item) {
-        throw ApiError.notFound("Không tìm thấy phim trên hệ thống OPhim.");
-      }
-
-      const item = data.data.item;
-
-      // Only save basic info to manage history/watch later
       movie = await prisma.movie.create({
         data: {
           id: generateId(),
-          slug: item.slug,
+          slug: item.slug || slug,
+          source: src,
+          name: item.name || null,
+          originName: item.originName || null,
+          thumbUrl: item.thumbUrl || null,
         }
       });
 
       return movie;
     } catch (error) {
       if (error.status) throw error;
-      throw ApiError.internal("Lỗi khi kiểm tra phim từ API OPhim: " + error.message);
+      throw ApiError.internal(`Lỗi khi kiểm tra phim từ API ${src}: ` + error.message);
     }
   },
 
-  getMovie: async function (slug) {
-    const movie = await prisma.movie.findUnique({ where: { slug } });
+  getMovie: async function (slug, source = "kkphim") {
+    const src = normalizeSource(source);
+    const movie = await prisma.movie.findUnique({
+      where: { slug_source: { slug, source: src } }
+    });
     if (!movie) {
-      // If not in DB, try to fetch and save it
-      return await this.checkAndSaveMovie(slug);
+      return await this.checkAndSaveMovie(slug, src);
     }
 
-    return movie;
+    return await refreshMissingSnapshots(movie);
   },
 
-  getFavorites: async function (profileId, page = 1, size = 20) {
+  getFavorites: async function (profileId, page = 1, size = 20, source) {
     const skip = (page - 1) * size;
+    const where = { profileId };
+    if (VALID_SOURCES.includes(source)) {
+      where.movie = { source };
+    }
+
     const [favorites, total] = await Promise.all([
       prisma.favorite.findMany({
-        where: { profileId },
+        where,
         skip,
         take: size,
         orderBy: { createdAt: 'desc' },
@@ -60,12 +164,16 @@ const MovieController = {
           movie: {
             select: {
               id: true,
-              slug: true
+              slug: true,
+              source: true,
+              name: true,
+              originName: true,
+              thumbUrl: true
             }
           }
         }
       }),
-      prisma.favorite.count({ where: { profileId } })
+      prisma.favorite.count({ where })
     ]);
 
     return {
@@ -74,6 +182,10 @@ const MovieController = {
         favoriteId: f.id,
         movieId: f.movie.id,
         slug: f.movie.slug,
+        source: f.movie.source,
+        name: f.movie.name || null,
+        origin_name: f.movie.originName || null,
+        thumb_url: f.movie.thumbUrl || null,
         createdAt: f.createdAt
       })),
       pagination: {
@@ -85,10 +197,15 @@ const MovieController = {
     };
   },
 
-  saveFavorite: async function (profileId, slug) {
-    let movie = await prisma.movie.findUnique({ where: { slug } });
+  saveFavorite: async function (profileId, slug, source = "kkphim") {
+    const src = normalizeSource(source);
+    let movie = await prisma.movie.findUnique({
+      where: { slug_source: { slug, source: src } }
+    });
     if (!movie) {
-      movie = await this.checkAndSaveMovie(slug);
+      movie = await this.checkAndSaveMovie(slug, src);
+    } else {
+      movie = await refreshMissingSnapshots(movie);
     }
 
     // Check if already in favorites
@@ -116,10 +233,16 @@ const MovieController = {
     return favorite;
   },
 
-  checkFavorite: async function (profileId, slug) {
-    const movie = await prisma.movie.findUnique({ where: { slug } });
+  checkFavorite: async function (profileId, slug, source = "kkphim") {
+    const src = normalizeSource(source);
+    const movie = await prisma.movie.findUnique({
+      where: { slug_source: { slug, source: src } }
+    });
     if (!movie) {
-      return false; // If movie is not in DB, it can't be in favorites
+      return {
+        isFavorited: false,
+        favoriteId: null
+      };
     }
 
     const existing = await prisma.favorite.findUnique({
@@ -155,14 +278,23 @@ const MovieController = {
     });
   },
 
-  saveHistory: async function (profileId, slug, episode, episodeSlug, server, timePos) {
-    let movie = await prisma.movie.findUnique({ where: { slug } });
+  saveHistory: async function (profileId, slug, episode, episodeSlug, server, timePos, source = "kkphim") {
+    const src = normalizeSource(source);
+    let movie = await prisma.movie.findUnique({
+      where: { slug_source: { slug, source: src } }
+    });
     if (!movie) {
-      movie = await this.checkAndSaveMovie(slug);
+      movie = await this.checkAndSaveMovie(slug, src);
+    } else {
+      movie = await refreshMissingSnapshots(movie);
     }
 
-    const tPos = timePos ? parseInt(timePos) : 0;
-    const serverIdx = (server !== undefined && server !== null) ? parseInt(server) : 0;
+    const tPos = (timePos !== undefined && timePos !== null && !Number.isNaN(Number(timePos)))
+      ? parseInt(timePos, 10)
+      : 0;
+    const serverIdx = (server !== undefined && server !== null && Number.isInteger(Number(server)))
+      ? Number(server)
+      : 0;
 
     const history = await prisma.history.upsert({
       where: {
@@ -192,24 +324,33 @@ const MovieController = {
     return history;
   },
 
-  getHistory: async function (profileId, page = 1, size = 20) {
+  getHistory: async function (profileId, page = 1, size = 20, source) {
     const skip = (page - 1) * size;
+    const where = { profileId };
+    if (VALID_SOURCES.includes(source)) {
+      where.movie = { source };
+    }
+
     const [histories, total] = await Promise.all([
       prisma.history.findMany({
-        where: { profileId },
+        where,
         skip,
         take: size,
         include: {
           movie: {
             select: {
               id: true,
-              slug: true
+              slug: true,
+              source: true,
+              name: true,
+              originName: true,
+              thumbUrl: true
             }
           }
         },
         orderBy: { updatedAt: 'desc' }
       }),
-      prisma.history.count({ where: { profileId } })
+      prisma.history.count({ where })
     ]);
 
     return {
@@ -217,6 +358,10 @@ const MovieController = {
         id: h.movie.id,
         historyId: h.id,
         slug: h.movie.slug,
+        source: h.movie.source,
+        name: h.movie.name || null,
+        origin_name: h.movie.originName || null,
+        thumb_url: h.movie.thumbUrl || null,
         timePos: h.timePos,
         updatedAt: h.updatedAt,
         episode: {
@@ -252,10 +397,15 @@ const MovieController = {
     });
   },
 
-  deleteAllHistory: async function (profileId) {
-    return await prisma.history.deleteMany({
-      where: { profileId }
-    });
+  deleteAllHistory: async function (profileId, source) {
+    const where = { profileId };
+    if (source !== undefined) {
+      if (!VALID_SOURCES.includes(source)) {
+        throw ApiError.badRequest("Nguồn phim không hợp lệ (chỉ chấp nhận 'ophim' hoặc 'kkphim').");
+      }
+      where.movie = { source };
+    }
+    return await prisma.history.deleteMany({ where });
   }
 };
 

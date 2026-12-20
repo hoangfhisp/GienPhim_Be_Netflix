@@ -17,12 +17,20 @@ const SaveHistoryRequestValidator = [
     .optional()
     .isNumeric()
     .withMessage("Thời gian xem phải là số"),
+  body("source")
+    .optional()
+    .isIn(["ophim", "kkphim"])
+    .withMessage("Nguồn phim không hợp lệ (chỉ chấp nhận 'ophim' hoặc 'kkphim')"),
 ];
 
 const SaveFavoriteRequestValidator = [
   body("slug")
     .notEmpty()
     .withMessage("Slug phim không được để trống"),
+  body("source")
+    .optional()
+    .isIn(["ophim", "kkphim"])
+    .withMessage("Nguồn phim không hợp lệ (chỉ chấp nhận 'ophim' hoặc 'kkphim')"),
 ];
 
 const DeleteFavoritesRequestValidator = [
@@ -36,6 +44,10 @@ const DeleteFavoritesRequestValidator = [
 ];
 
 const DeleteHistoryRequestValidator = [
+  body("source")
+    .optional()
+    .isIn(["ophim", "kkphim"])
+    .withMessage("Nguồn phim không hợp lệ (chỉ chấp nhận 'ophim' hoặc 'kkphim')"),
   body()
     .custom((value) => {
       if (!value.historyId && (!value.historyIds || value.historyIds.length === 0) && value.deleteAll !== true) {

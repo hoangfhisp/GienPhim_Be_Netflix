@@ -7,6 +7,8 @@ const { CheckLogin, CheckProfile } = require("../utils/authHandler");
 const validateResult = require("../utils/validators/validate-result");
 const { SaveHistoryRequestValidator, SaveFavoriteRequestValidator, DeleteFavoritesRequestValidator, DeleteHistoryRequestValidator } = require("../utils/validators/movie.validator");
 
+const parseSource = (val) => (val === "ophim" || val === "kkphim") ? val : undefined;
+
 const router = express.Router();
 
 // Lấy danh sách phim yêu thích
@@ -15,8 +17,9 @@ router.get("/favorites", CheckLogin, CheckProfile, async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const size = parseInt(req.query.size) || 20;
     const profileId = req.profile.id;
+    const source = parseSource(req.query.source);
 
-    const result = await movieController.getFavorites(profileId, page, size);
+    const result = await movieController.getFavorites(profileId, page, size, source);
     res.send(resultList.success(result.data, "Lấy danh sách phim yêu thích thành công.", result.pagination));
   } catch (error) {
     res.status(error.status || 500).send(resultNoData.fail(error.message));
@@ -27,8 +30,9 @@ router.get("/favorites", CheckLogin, CheckProfile, async (req, res) => {
 router.post("/favorites", CheckLogin, CheckProfile, SaveFavoriteRequestValidator, validateResult, async (req, res) => {
   try {
     const { slug } = req.body;
+    const source = parseSource(req.body.source) || "kkphim";
 
-    const favorite = await movieController.saveFavorite(req.profile.id, slug);
+    const favorite = await movieController.saveFavorite(req.profile.id, slug, source);
     res.send(resultDTO.success(favorite, "Lưu phim yêu thích thành công."));
   } catch (error) {
     res.status(error.status || 500).send(resultNoData.fail(error.message));
@@ -40,8 +44,9 @@ router.get("/favorites/check/:slug", CheckLogin, CheckProfile, async (req, res) 
   try {
     const slug = req.params.slug;
     const profileId = req.profile.id;
+    const source = parseSource(req.query.source) || "kkphim";
 
-    const result = await movieController.checkFavorite(profileId, slug);
+    const result = await movieController.checkFavorite(profileId, slug, source);
     res.send(resultDTO.success(result, "Kiểm tra phim yêu thích thành công."));
   } catch (error) {
     res.status(error.status || 500).send(resultNoData.fail(error.message));
@@ -72,8 +77,9 @@ router.get("/history", CheckLogin, CheckProfile, async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const size = parseInt(req.query.size) || 20;
     const profileId = req.profile.id;
+    const source = parseSource(req.query.source);
 
-    const result = await movieController.getHistory(profileId, page, size);
+    const result = await movieController.getHistory(profileId, page, size, source);
 
     res.send(resultList.success(result.data, "Lấy lịch sử xem phim thành công.", result.pagination));
   } catch (error) {
@@ -86,12 +92,13 @@ router.post("/history", CheckLogin, CheckProfile, SaveHistoryRequestValidator, v
   try {
     const profileId = req.profile.id;
     const { slug, episode, episodeSlug, server, timePos } = req.body;
+    const source = parseSource(req.body.source) || "kkphim";
 
     if (!slug) {
       return res.status(400).send(resultNoData.fail("Thiếu slug phim."));
     }
 
-    const history = await movieController.saveHistory(profileId, slug, episode, episodeSlug, server, timePos);
+    const history = await movieController.saveHistory(profileId, slug, episode, episodeSlug, server, timePos, source);
 
     res.send(resultDTO.success(history, "Lưu lịch sử xem phim thành công."));
   } catch (error) {
@@ -104,9 +111,15 @@ router.delete("/history", CheckLogin, CheckProfile, DeleteHistoryRequestValidato
   try {
     const profileId = req.profile.id;
     const { historyId, historyIds, deleteAll } = req.body;
+    const rawSource = req.body.source;
+    const source = rawSource === undefined ? undefined : parseSource(rawSource);
+
+    if (rawSource !== undefined && !source) {
+      return res.status(400).send(resultNoData.fail("Nguồn phim không hợp lệ (chỉ chấp nhận 'ophim' hoặc 'kkphim')."));
+    }
 
     if (deleteAll === true) {
-      await movieController.deleteAllHistory(profileId);
+      await movieController.deleteAllHistory(profileId, source);
       res.send(resultNoData.success("Đã xóa tất cả lịch sử xem phim."));
     } else if (historyIds && Array.isArray(historyIds) && historyIds.length > 0) {
       await movieController.deleteMultipleHistories(profileId, historyIds);
@@ -124,7 +137,8 @@ router.delete("/history", CheckLogin, CheckProfile, DeleteHistoryRequestValidato
 router.get("/:slug", async (req, res) => {
   try {
     const slug = req.params.slug;
-    const movie = await movieController.getMovie(slug);
+    const source = parseSource(req.query.source) || "kkphim";
+    const movie = await movieController.getMovie(slug, source);
 
     res.send(resultDTO.success(movie, "Lấy thông tin phim thành công."));
   } catch (error) {

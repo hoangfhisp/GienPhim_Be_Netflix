@@ -224,7 +224,7 @@ router.post(
   async function (req, res, next) {
     try {
       let { email, otp } = req.body;
-      await userController.activateAccount(email, otp);
+      await UserController.activateAccount(email, otp);
       res.status(200).send(resultNoData.success("Kích hoạt tài khoản thành công"));
     } catch (error) {
       return res
